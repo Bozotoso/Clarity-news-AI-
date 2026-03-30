@@ -2,7 +2,7 @@
 import { NewsArticle, UserProfile, FilterScope } from "../types";
 
 // NOTE: Get a free API key from https://newsapi.org/ and add it to your .env as VITE_NEWS_API_KEY
-const NEWS_API_KEY = (import.meta.env.VITE_NEWS_API_KEY) || "677df98c47494a2896575199859f518a"; 
+const NEWS_API_KEY = import.meta.env.VITE_NEWS_API_KEY; 
 
 export const fetchRealNews = async (
     profile: UserProfile,

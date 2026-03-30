@@ -1,15 +1,13 @@
 import { GoogleGenAI, Type } from "@google/genai";
 import { NewsArticle, UserProfile, FilterScope } from "../types";
 
-// DIRECT API KEY INTEGRATION
-// This prevents the "Cannot read properties of undefined" error by bypassing environment checks.
-const API_KEY = "AIzaSyCp_aH4O8RIfqFUwh_cMbM-lobCuA0MMhQ";
+const API_KEY = import.meta.env.VITE_GEMINI_API_KEY;
+
+if (!API_KEY) {
+  throw new Error("Missing VITE_GEMINI_API_KEY in .env");
+}
 
 const ai = new GoogleGenAI({ apiKey: API_KEY });
-
-/**
- * Summarizes the news content using Gemini.
- */
 export const summarizeContent = async (text: string): Promise<string> => {
     try {
         const response = await ai.models.generateContent({
@@ -136,3 +134,87 @@ export const analyzeDetoxProgress = async (readHistoryCount: number, userName: s
         return "Balance is key.";
     }
 }
+
+const buildBaseParagraph = (article: NewsArticle & { content?: string }): string => {
+  const cleanContent = (article.content || "")
+    .replace(/\[\+\d+\schars\]/g, "")
+    .trim();
+
+  const pieces = [
+    article.title ? `${article.title}.` : "",
+    article.summary ? article.summary : "",
+    cleanContent ? cleanContent : "",
+    article.source ? `According to ${article.source}, this development is being closely followed.` : "",
+    article.category ? `It falls under ${article.category}.` : "",
+    article.country ? `The story is linked to ${article.country}.` : ""
+  ].filter(Boolean);
+
+  let paragraph = pieces.join(" ").replace(/\s+/g, " ").trim();
+
+  // Guarantee it is paragraph-like even when article data is thin
+  if (paragraph.length < 120) {
+    paragraph = [
+      article.title ? `${article.title}.` : "This article reports on an important development.",
+      article.summary || "Available details point to a notable current-affairs update.",
+      article.source ? `The report is attributed to ${article.source}.` : "The report comes from a news source.",
+      article.category ? `It is categorized under ${article.category}.` : "",
+      article.country ? `The development is associated with ${article.country}.` : ""
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  return paragraph;
+};
+
+export const summarizeSelectedArticle = async (
+  article: NewsArticle & { content?: string }
+): Promise<string> => {
+  const baseParagraph = buildBaseParagraph(article);
+
+  try {
+    const response = await ai.models.generateContent({
+      model: "gemini-2.5-flash",
+      contents: `
+You are an AI editor for a news demo app.
+
+Rewrite the article details below into one polished news paragraph.
+
+Rules:
+- Write exactly one paragraph
+- Keep it between 90 and 140 words
+- Be neutral and factual
+- Use only the facts provided
+- Do not invent facts
+- Do not refuse
+- Do not say information is missing
+- Do not write filler like "Here is the summary"
+
+Article details:
+${baseParagraph}
+      `,
+      config: {
+        maxOutputTokens: 250
+      }
+    });
+
+    const text =
+      response?.text ||
+      response?.candidates?.[0]?.content?.parts?.[0]?.text ||
+      "";
+
+    const cleaned = text.trim();
+
+    // If AI gives weak output, keep the fallback paragraph
+    if (!cleaned || cleaned.length < 80) {
+      return baseParagraph;
+    }
+
+    return cleaned;
+  } catch (e) {
+    console.error("GEMINI summarizeSelectedArticle error:", e);
+    return baseParagraph;
+  }
+};
